@@ -15,7 +15,7 @@ INIT := $(BUILD)/init
 INIT_HOST := $(BUILD)/init-host
 INITRAMFS := $(BUILD)/poc-initramfs.cpio.gz
 
-.PHONY: all initramfs host check clean FORCE
+.PHONY: all initramfs host check test-check clean FORCE
 .DELETE_ON_ERROR:
 
 all: initramfs
@@ -45,6 +45,10 @@ $(INITRAMFS): $(INIT) scripts/mkinitramfs.py FORCE
 
 check: $(INITRAMFS) $(INIT_HOST)
 	READELF='$(CROSS_COMPILE)readelf' sh scripts/check-initramfs.sh $(INIT) $(INITRAMFS) $(INIT_HOST)
+
+# Tampered archives must fail the check.
+test-check: check
+	READELF='$(CROSS_COMPILE)readelf' $(PYTHON) scripts/test-check-initramfs.py $(INIT) $(INITRAMFS) $(INIT_HOST)
 
 clean:
 	rm -rf $(BUILD)

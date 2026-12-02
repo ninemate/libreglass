@@ -30,9 +30,10 @@ ok "init is statically linked"
 gzip -dc "$initramfs" >"$tmp/archive.cpio" || fail "$initramfs is not valid gzip"
 [ "$(head -c 6 "$tmp/archive.cpio")" = 070701 ] || fail "archive is not in newc format"
 
-# One "mode uid gid name" line per entry.
-cpio -itv --numeric-uid-gid --quiet <"$tmp/archive.cpio" |
-    awk '{ print $1, $3, $4, $NF }' >"$tmp/actual"
+# One "mode uid gid name" line per entry, with complete names. The parser
+# rejects anything after the first trailer but zero padding.
+python3 -I scripts/read-cpio.py "$tmp/archive.cpio" --extract-name init \
+    --extract-to "$tmp/init" >"$tmp/actual" || fail "archive is malformed"
 cat >"$tmp/expected" <<'LIST'
 drwxr-xr-x 0 0 dev
 -rwxr-xr-x 0 0 init
@@ -40,7 +41,6 @@ LIST
 diff -u "$tmp/expected" "$tmp/actual" >&2 || fail "unexpected archive entries"
 ok "archive holds exactly dev/ and an executable init, owned by root"
 
-cpio -i --to-stdout --quiet init <"$tmp/archive.cpio" >"$tmp/init"
 cmp -s "$init" "$tmp/init" || fail "init in the archive differs from $init"
 ok "init in the archive matches the built binary"
 

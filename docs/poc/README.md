@@ -13,13 +13,13 @@ The build links it statically for AArch64 and packs it into a gzip-compressed
 
 - GNU make, Python 3, gzip
 - an AArch64 Linux GCC cross toolchain with a static C library
-- for `make check`: a host C compiler on Linux, GNU cpio, and the toolchain's
+- for `make check`: a host C compiler on Linux and the toolchain's
   `readelf`
 
 On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install make python3 gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross cpio
+sudo apt-get install make python3 gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
 ```
 
 Root is needed only to install packages, not to build.
@@ -29,6 +29,7 @@ Root is needed only to install packages, not to build.
 ```sh
 make          # build/poc-initramfs.cpio.gz
 make check    # build, then verify the outputs
+make test-check  # also check that tampered archives are rejected
 make clean    # remove build/
 ```
 
