@@ -1,6 +1,6 @@
 # Prior art: custom kernels on LG webOS TVs via kexec
 
-Status: 2026-11-27. Desk research only. Nothing here was run on a TV.
+Status: 2026-12-02. Desk research only. Nothing here was run on a TV.
 
 Our target is the LG OLED G1 (LG1212 / O20N, Cortex-A55, stock kernel `4.4.84-229.kcl4tv.6`, webOS 6.5.3, `CONFIG_KEXEC=y`, `kexec_load_disabled=0`, no `CONFIG_BLK_DEV_INITRD`). See [handover.md](../handover.md) (Hungarian) for the facts this builds on.
 
@@ -13,7 +13,7 @@ Our target is the LG OLED G1 (LG1212 / O20N, Cortex-A55, stock kernel `4.4.84-22
 | [Pokropow/LG-TV-OSS](https://github.com/Pokropow/LG-TV-OSS/tree/fd6a418) | C2 OLED65C21LA, LG1213 "o22", aarch64 | 5.4.268 (webOS 24 firmware) | **Works**: kexec, Alpine from USB, Ethernet, UART, telnet, GPU, audio. Has reboot and display glitches |
 | [RodriguezCF/LG-C1-kernel](https://github.com/RodriguezCF/LG-C1-kernel/tree/7057f2e) | C1 OLED65C17LB, O20B0, aarch64 | 4.4.84-229.1.kavir.2 (webOS 6.0) | **Failed**: `kexec -l` ok, `kexec -e` resets after 10–15 s, no output seen |
 | [Hubert-Rybak/chiaki-lg-fork](https://github.com/Hubert-Rybak/chiaki-lg-fork/tree/bb759ee#tested-on) | G1 OLED65G13LA, O20N, `lge,lg1212` | **4.4.84-229.kcl4tv.6** (ours) | No kexec. A webOS app, plus a kernel-module build for our exact kernel |
-| [ggfuchsi-oss/lg-webos-kexec](https://github.com/ggfuchsi-oss/lg-webos-kexec/tree/65ac573) | 50UP81009LR, Realtek RTD2875, armv7 | 4.4.x (webOS 6.5) | Partial: own kernel reaches userspace, then a watchdog reset at about 10–21 s |
+| [ggfuchsi-oss/lg-webos-kexec](https://github.com/ggfuchsi-oss/lg-webos-kexec/tree/65ac573) | 50UP81009LR, Realtek RTD2875, armv7 | 4.4.3 (webOS 6.5) | Partial: own kernel reaches userspace, then a watchdog reset at about 10–21 s |
 | [akvkovalev/LG_Linux_TV](https://github.com/akvkovalev/LG_Linux_TV/tree/364f7fd) | 43UN71006LB, Realtek rtd288o, armv7 | 4.4.84 (webOS 5.6.1) | **Works**: own kernel, MICOM keepalive, Ethernet, netconsole, framebuffer, Xorg |
 
 Three things recur across every project that got further than C1:
@@ -39,8 +39,8 @@ Sources: [README](https://github.com/Pokropow/LG-TV-OSS/blob/fd6a418/README.md),
   - kexec-tools 2.0.32, built static in an aarch64 Alpine container under qemu-user, with the tarball pinned by SHA-256.
   - The load is `kexec --no-checks -l Image --initrd=boot-initramfs.cpio.gz --command-line=…`, with **no `--dtb`**, so kexec-tools reuses the running device tree.
   - The cmdline is about 20 per-unit fields copied from stock `/proc/cmdline` (piped over SSH, never stored on the TV or in the repo), plus `micom_pet=on kdrv_skip=GPU_Init initcall_blacklist=wdt_detect_init loglevel=4 console=ttyAMA0,115200n81 root=LABEL=alpineroot devtmpfs.mount=1` and the stock `vmalloc=`/`hma=` values.
-  - Before `-e`, the script unbinds the `wdt-detect` platform driver, writes `0` to `/proc/lg/pm/mp_enable` (LG's CPU hotplug governor), offlines CPUs 1–3, and loads `fix_stuck_cpus.ko`.
-  - `fix_stuck_cpus.ko` is built against the stock kernel and live-patches `cpus_are_stuck_in_kernel()` to return false; otherwise `kexec -l` refuses the load.
+  - The script's order is: `kexec -l` (in a retry loop), then unbind the `wdt-detect` platform driver, `insmod fix_stuck_cpus.ko`, write `0` to `/proc/lg/pm/mp_enable` (LG's CPU hotplug governor), offline CPUs 1–3, and `kexec -e` ([boot_kernel.sh L93–127](https://github.com/Pokropow/LG-TV-OSS/blob/fd6a418/boot_kernel.sh#L93-L127)).
+  - `fix_stuck_cpus.ko` is built against the stock kernel and live-patches `cpus_are_stuck_in_kernel()` to always return false. The repo does not say which failure it avoids. Because it is inserted *after* a successful load, it is not a load prerequisite [F]. In upstream arm64 5.4, `machine_kexec()` hits a `BUG_ON` at execute time when that function returns true, which fits the order [I].
 - **Initramfs [F].** Static busybox with `/init` as a shell script. It writes `USB` to `/proc/usercalls`, because LG defers USB init with a `user_initcall`. It then finds `LABEL=alpineroot` and runs `switch_root`.
 - **Worked [F].** Alpine from USB, UART and telnet shell, Ethernet with DHCP, panfrost GPU, ALSA audio after LG DSP firmware load from the read-only eMMC partitions, Plasma Bigscreen.
 - **Failed or limited [F]:**
@@ -97,11 +97,13 @@ Sources: [README §Tested on](https://github.com/Hubert-Rybak/chiaki-lg-fork/blo
 
 ## Other public work
 
-- **[ggfuchsi-oss/lg-webos-kexec](https://github.com/ggfuchsi-oss/lg-webos-kexec/tree/65ac573) [F].**
-  - Hardware and setup: Realtek RTD2875, armv7, webOS 6.5. Static kexec built with a musl toolchain.
+- **[ggfuchsi-oss/lg-webos-kexec](https://github.com/ggfuchsi-oss/lg-webos-kexec/tree/65ac573) [F]** ([README](https://github.com/ggfuchsi-oss/lg-webos-kexec/blob/65ac573/README.md)):
+  - Hardware and setup: 50UP81009LR, Realtek RTD2875, armv7, webOS 6.5, rooted with the Homebrew Channel. Static kexec built with a musl toolchain, run from the stock `startup.sh`; bootloader, ATF and OP-TEE are never touched.
+  - Source and build: LG's **K7LP GPL `linux-4.4.3`** tree from the `03.53.45` K7LP tarball on LG's open-source site (not re-hosted), built with the `.config` captured from the TV, which the repo commits.
   - Before booting anything, it does a "safe PoC": it stages the TV's own kernel with `--dtb=/sys/firmware/fdt` and the stock `/proc/cmdline`, checks `kexec_loaded` 0→1, then unloads (`kexec -u`) and checks 1→0.
   - Its own kernel reaches userspace (shown by user-mode page faults), then a SoC watchdog resets the TV at about 10–21 s.
-  - It found that the stock driver's register pokes become no-ops under kexec because of an unmapped virtual address, and rewrote the pet to work from userspace through `/dev/mem`.
+  - Return to webOS: the reset brings the TV "back to stock"; otherwise pull power. `/tmp` is wiped by every reset.
+  - It found that the stock driver's register pokes become no-ops under kexec because of an unmapped virtual address, and rewrote the pet to work from userspace through `/dev/mem`. That fix only passed a 5 s smoke test under stock webOS; the README says it is **not yet proven in a live kexec boot**. It is a proposed fix, not a demonstrated one.
   - The tiled FBDC display gives no text console, so they used solid-colour framebuffer "canaries" as the signal.
 - **[akvkovalev/LG_Linux_TV](https://github.com/akvkovalev/LG_Linux_TV/tree/364f7fd) [F]** (Russian), the most rigorous Realtek port:
   - Before staging, a guarded Python driver on the TV checks the stock `uname -r`, the SoC, the `/proc/iomem` RAM map and the SHA-256 of every payload file. It runs load→unload first. On execute it disables vendor bus monitors and offlines CPUs 3, 2 and 1, and restores all of that if `kexec` returns.
@@ -122,17 +124,31 @@ Sources: [README §Tested on](https://github.com/Hubert-Rybak/chiaki-lg-fork/blo
 
 ## What this means for the G1
 
+The handover allows only read operations on the TV. Copying a payload, `kexec -l`/`-u` and everything after it change device state, so they all sit behind the owner's separate agreement: the owner is present and can reach the mains, and a recovery route is agreed. Milestone 2 stays entirely on our machine.
+
 ```mermaid
-flowchart LR
-  A[stock webOS, root SSH] --> B[copy payload to /tmp<br/>verify uname -r, iomem, SHA-256]
-  B --> C[kexec -l, then kexec -u<br/>load-only dry run]
-  C -->|owner present| D[kexec -l<br/>unbind wdt-detect, mp_enable=0<br/>offline CPU1-3]
-  D --> E[kexec -e]
-  E --> F[our 4.4 kernel<br/>static ip=, netconsole]
-  F --> G[poc-init: console + UDP marker]
-  G --> H[MICOM reset ~10-22 s<br/>or owner cold boot]
-  H --> A
+flowchart TD
+  subgraph M2["Milestone 2: local only, nothing goes to the TV"]
+    A[build Image + initramfs + static kexec<br/>write manifest: SHA-256, uname -r, iomem banks]
+  end
+  R[read-only checks on stock G1<br/>running-config, cmdline, iomem, sysfs]
+  A --> G{owner agreement:<br/>owner at the mains,<br/>recovery route agreed}
+  R --> G
+  subgraph M3["Milestone 3: live trial, only after the gate"]
+    B[copy payload to /tmp<br/>verify against manifest] --> C[kexec -l, then kexec -u<br/>load-only dry run]
+    C --> D[kexec -l<br/>unbind wdt-detect, mp_enable=0<br/>offline CPU1-3]
+    D --> E[kexec -e]
+    E --> F[our 4.4 kernel<br/>static ip=, netconsole]
+    F --> P[observation 1: PID 1 marker<br/>console or UDP, time after -e]
+    E -.-> X[observation 2: any reset<br/>time, power-on reason]
+    P --> H[owner cold boot:<br/>unplug at least 15 s]
+    X --> H
+    H --> V[observation 3: normal webOS<br/>start verified by owner]
+  end
+  G --> B
 ```
+
+Milestone 3 succeeds only when observation 1 (the marker from our PID 1) is followed by observation 3 (a verified normal webOS start after the owner's cold boot). A reset (observation 2) is recorded but proves nothing on its own: it can happen before init runs, and its cause on the G1 is unknown.
 
 ### Milestone 2: building the kernel and payload
 
@@ -150,13 +166,16 @@ flowchart LR
   - **Keep** `hma=`, `vmalloc=`, `use_vmap`/`cma_on`, `ethaddr=`, `chip=`, `emmc_size=` and the other LG fields, `console=ttyAMA0,115200n81`, `devtmpfs.mount=1`.
   - **Drop** `root=`/`rootfstype=`, `quiet`/`loglevel=0`, `snapshot` and `resume=`, which risk our kernel touching the hibernation partition, and `mmcoops=`/`wdtlog=`.
   - **Add** `rdinit=/init loglevel=4 maxcpus=1`, a static `ip=<addr>::<gw>:<mask>::eth0:off`, `netconsole=@<tv>/eth0,6666@<host>/<host-mac>`, and `initcall_blacklist=wdt_detect_init` if that symbol exists in our build.
-- **Payload safety, after LG_Linux_TV [I].** Ship a manifest with the SHA-256 of `kexec`, `Image` and the initramfs, the expected `uname -r`, and the expected `/proc/iomem` RAM banks. The on-TV script refuses to stage on any mismatch, and its default mode is load→unload only.
+- **Payload safety, after LG_Linux_TV [I].** Produce a manifest with the SHA-256 of `kexec`, `Image` and the initramfs, the expected `uname -r`, and the expected `/proc/iomem` RAM banks (the expected values come from the read-only checks). The on-TV script, used only in milestone 3, refuses to stage on any mismatch, and its default mode is load→unload only.
 
 ### Milestone 3: the RAM-only test
 
-- **Plan for the watchdog.** Assume a MICOM reset about 10–22 s after `-e`, as on C1, C2 and both Realtek boards [I]. There are two options:
-  - **(a) Race it.** Accept the reset as the "return to webOS", and make the success signal land within the first few seconds. This is the cheapest first test.
+Everything in this section happens only after the owner's agreement for the live trial (see the gate above).
+
+- **Plan for the watchdog.** Expect a reset about 10–22 s after `-e`, as on C1, C2 and both Realtek boards [I]. There are two options:
+  - **(a) Race it.** Make the PID 1 marker land within the first few seconds after `-e`, before any reset. The reset is not the way back to webOS: whatever happens, the owner then cold-boots the TV and verifies a normal webOS start. This is the cheapest first test.
   - **(b) Feed it.** Port C2's `micom_pet`, an early initcall sending command `0xC0`. The same command number appears on o22 and on Realtek, which suggests a common LG MICOM protocol [I]. This needs the O20 ucom source or the stock driver's ioctl. Do (a) first.
+- **Record three separate observations.** (1) Did the PID 1 marker arrive, and how long after `-e`? (2) Did the TV reset by itself, after how long, and what power-on reason did faultmanager log? (3) After the owner's cold boot, did webOS come up normally? Only (1) followed by (3) meets the milestone. A reset without a marker is a failed trial, not a partial success.
 - **Signal.** Use netconsole plus poc-init's UDP broadcast on a dedicated, isolated switch segment:
   - The kernel `ip=` sets the address before init, so poc-init needs no change.
   - Shorten its 3 s interval to about 0.5–1 s so several packets fit before a reset [I].
@@ -168,8 +187,8 @@ flowchart LR
   - Write `0` to `/proc/lg/pm/mp_enable` if present.
   - Offline CPUs 3, 2 and 1, and verify `/sys/devices/system/cpu/online` reads `0`.
 
-  If `kexec -l` returns `EBUSY`, CPUs are "stuck". C2's live-patching module is the last resort, not the first [F + I].
-- **Return.** A MICOM reset or the owner's mains cold boot. Unplug for at least 15 s, then confirm webOS comes up normally and read faultmanager's power-on reason (expect `cpuAbnormal`).
+  If `kexec -l` fails on the G1, leave the cause open until we have kernel diagnostics; errno alone does not identify it. In upstream 4.4, `kexec_load` returns `EBUSY` when `kexec_mutex` is already held, before any architecture code runs ([kernel/kexec.c L147–156](https://github.com/torvalds/linux/blob/v4.4/kernel/kexec.c#L147-L156)) [F]. Upstream 4.4 also has no arm64 kexec at all, so the G1's is an LG backport whose `machine_kexec.c` is missing from the source drop [F + handover]. Collect `dmesg` from the failed attempt and read `/proc/kallsyms` for the kexec symbols before guessing. A live patch of the running kernel, as C2's module does, is outside milestone 3 and would need its own agreement with the owner [I].
+- **Return.** Always the owner's mains cold boot: unplug for at least 15 s, then the owner confirms webOS comes up normally. Read faultmanager's power-on reason afterwards. If the TV already reset by itself, still do the cold boot, because a snapshot (hibernation-style) resume could mask problems (see open question 4) [I].
 
 ### What to avoid
 
