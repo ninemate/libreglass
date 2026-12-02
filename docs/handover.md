@@ -36,7 +36,7 @@ A vizsgálati fájlok eredeti helye `<POC_WORKDIR>` (például `/tmp/lg-g1-poc.X
 
 - `running-config.gz` — a `/proc/config.gz` ellenőrzött példánya. SHA-256 `3f8464ce1c1b5543a233fd21fc0f044944bcddf7003becdb6c36ff1e13105fe2`
 - `running.dtb` — a `/sys/firmware/fdt` példánya, érvényes DTB v17, 532480 bájt. SHA-256 `<SHA256 of device-specific DTB, not published>`. A DTB készülékenkénti tulajdonságokat és `/chosen` adatokat tartalmaz, ezért nem publikus.
-- `poc-init.c` — az init forrása: [poc/poc-init.c](poc/poc-init.c), az átadás végén (melléklet) is szerepel.
+- `poc-init.c` — az init forrása: [poc/init/poc-init.c](../poc/init/poc-init.c), az átadás végén (melléklet) is szerepel.
 - `poc-initramfs.cpio.gz` — gzip/newc archívum, `dev/` és statikusan linkelt ARM64 `init`. SHA-256 `8efdabe7775abaace9ddbf8a88074885129c121c1ca64d1b08d48a655382447c`
 - `url-1.tar.gz`, `url-2.tar.gz`, `url-3.tar.gz` — az LG archívumai. `o20n-files.txt` és `common-files.txt` — helyi tartalomjegyzékek. Az `url-*.json` ideiglenes aláírt letöltési hivatkozásokat tárolt. Új letöltéshez az LG katalógust használd.
 
@@ -75,7 +75,7 @@ Az Instart menü jelzi a gyári Widevine provisionálást. A TV-tanúsítvány �
 
 ## Melléklet — a PoC init forrása
 
-Fájlként: [poc/poc-init.c](poc/poc-init.c).
+Fájlként: [poc/init/poc-init.c](../poc/init/poc-init.c).
 
 ```c
 #include <arpa/inet.h>
