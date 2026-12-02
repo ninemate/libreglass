@@ -8,3 +8,4 @@ A projekt célja a webOS kiváltása egy LG OLED készüléken (LG1212 / O20N) m
 
 - Műszaki átadás (magyarul): [docs/handover.md](docs/handover.md)
 - PoC init forrása: [docs/poc/poc-init.c](docs/poc/poc-init.c)
+- Prior art: LG TV kexec/kernel ports, in English: [docs/research/prior-art.md](docs/research/prior-art.md)
